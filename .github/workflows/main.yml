@@ -1,0 +1,61 @@
+name: Build iOS IPA (Unsigned for SideStore/Sideloadly)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate project folder
+        run: |
+          PROJ_FILE=$(find . -maxdepth 3 -name "project.yml" | head -n 1)
+          if [ -z "$PROJ_FILE" ]; then
+            echo "Erro: project.yml nao encontrado no repositorio!"
+            find . -maxdepth 3
+            exit 1
+          fi
+          PROJ_DIR=$(dirname "$PROJ_FILE")
+          echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
+          echo "Projeto encontrado em: $PROJ_DIR"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ${{ env.PROJ_DIR }}
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        working-directory: ${{ env.PROJ_DIR }}
+        run: |
+          xcodebuild \
+            -project BaroSlope.xcodeproj \
+            -scheme BaroSlope \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: ${{ env.PROJ_DIR }}
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/BaroSlope.app Payload/
+          zip -r BaroSlope-unsigned.ipa Payload
+          ls -lh BaroSlope-unsigned.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BaroSlope-unsigned-ipa
+          path: ${{ env.PROJ_DIR }}/BaroSlope-unsigned.ipa
+          retention-days: 30
